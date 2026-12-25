@@ -14,11 +14,11 @@ A Firefox Manifest V3 extension that attempts to recover broken public images on
 ## Install for local testing
 
 1. Clone this repository.
-2. Open `about:debugging#/runtime/this-firefox` in Firefox (140 or newer).
+2. Open `about:debugging#/runtime/this-firefox` in desktop Firefox (140 or newer).
 3. Click **Load Temporary Add-on**, choose `manifest.json`, and reload your Bluesky tab.
 4. Open the extension icon from the toolbar/puzzle menu. Pin it if desired.
 
-Temporary extensions are removed on browser restart. Permanent installation requires Firefox signing. This repository does not include a signed XPI.
+The manifest requires Firefox for Android 142 or newer for data-collection permission compatibility; live Android verification is still pending. Temporary extensions are removed on browser restart. Permanent installation requires Firefox signing. This repository does not include a signed XPI.
 
 ## Tests
 
