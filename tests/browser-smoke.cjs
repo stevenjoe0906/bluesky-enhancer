@@ -81,6 +81,7 @@ for (const [id, source] of [["broken", "${url}"],["unrecoverable", "${badUrl}"]]
  await popup.addInitScript({content:`window.browser={runtime:{sendMessage:message=>window.cacheRequest(message.type)},tabs:{query:async()=>[{id:1}],sendMessage:async()=>${JSON.stringify(report)}}};`});
  await popup.route("https://popup.test/**",async route=>{
    const f=new URL(route.request().url()).pathname.slice(1);
+   if (f.endsWith(".png")) return route.fulfill({contentType:"image/png", body:fs.readFileSync(path.join(dir,f))});
    return route.fulfill({contentType:f.endsWith(".js")?"application/javascript":f.endsWith(".css")?"text/css":"text/html",body:read(f)});
  });
  await popup.goto("https://popup.test/popup.html");
