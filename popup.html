@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bluesky Enhancer</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img class="brand-icon" src="icons/icon-32.png" alt=""><h1>Bluesky Enhancer</h1></div>
+    <span id="connection" class="connection">Checking tab…</span>
+  </header>
+  <main>
+    <section class="cache-panel" aria-labelledby="cache-title">
+      <div class="cache-info">
+        <h2 id="cache-title">Media cache</h2>
+        <span id="cache-usage" class="cache-usage" aria-live="polite">Checking…</span>
+      </div>
+      <button id="clear-cache" type="button" disabled>Clear Cache</button>
+      <p id="cache-status" class="cache-status" role="status" hidden></p>
+    </section>
+    <div id="report" hidden>
+      <dl class="stats" aria-label="Image recovery totals">
+        <div><dt>CDN failures</dt><dd id="failed">0</dd></div>
+        <div><dt>Replaced</dt><dd id="replaced" class="success">0</dd></div>
+        <div><dt>Unrecovered</dt><dd id="unrecovered" class="failure">0</dd></div>
+        <div><dt>Pending</dt><dd id="pending" class="pending">0</dd></div>
+      </dl>
+      <section aria-labelledby="activity-title">
+        <h2 id="activity-title">Recent resources</h2>
+        <p id="empty">No failed images detected.</p>
+        <ul id="activity"></ul>
+      </section>
+      <p class="footnote">Unique image URLs · current tab since page load (up to 1,000). No telemetry.</p>
+    </div>
+    <p id="unavailable" role="status">Open or reload a Bluesky tab to view image recovery activity.</p>
+  </main>
+</body>
+</html>
