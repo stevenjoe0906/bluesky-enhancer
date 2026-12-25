@@ -5,7 +5,7 @@ A Firefox Manifest V3 extension that attempts to recover broken public images on
 ## Features
 
 - Leave working CDN images alone; recover failed avatars, banners, post images and full-size images.
-- Observe CDN HTTP errors and image-element errors, including images added as you scroll. Supports inline background images when their HTTP failure is observed.
+- Observe CDN HTTP errors, network errors and image-element errors, including images added as you scroll. Preserve failed Expo Image elements while recovery runs, so Bluesky does not remove an avatar before its fallback loads. Supports inline background images when their network failure is observed.
 - Resolve the author's DID via the PLC Directory, fetch the original blob from their PDS, verify the SHA-256 CID and allow only recognized raster image formats.
 - Cache DID resolution for one hour, deduplicate concurrent downloads, limit response size and concurrency, and use a bounded in-memory image cache.
 - Click the toolbar icon to see unique failed CDN URLs, confirmed replacements, unrecovered images, pending attempts, HTTP status (when observed), and recent resource URLs. The report refreshes while the popup is open and resets on full page reload. It keeps up to 1,000 unique failed URLs per document; the last 12 are displayed.
@@ -22,7 +22,7 @@ Temporary extensions are removed on browser restart. Permanent installation requ
 
 ## Tests
 
-Run `node --test tests/*.test.js` (Node.js 22+). Tests are offline and cover URL parsing, PDS validation, CID verification, response limits, and reporting semantics. Manually test on your own browser/network using a known failed CDN image to confirm end-to-end rendering and usage with Bluesky's current website.
+Run `node --test tests/*.test.js` (Node.js 22+). Tests are offline and cover URL parsing, PDS validation, CID verification, response limits, reporting semantics, and the avatar error/recovery lifecycle. With Playwright and its Chromium browser installed, run the optional mocked browser integration test using `node tests/browser-smoke.cjs` (or set `CHROMIUM_PATH` to an installed Chromium binary). Manually test on your own browser/network using a known failed CDN image to confirm end-to-end rendering and usage with Bluesky's current website.
 
 ## Scope and limitations
 

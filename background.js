@@ -87,11 +87,20 @@
   });
 
   // Observation only: do not block, redirect or change HTTP requests.
-  browser.webRequest.onCompleted.addListener(details => {
-    if (details.tabId < 0 || details.statusCode < 400 ||
+  const filter = { urls: ["https://cdn.bsky.app/img/*"], types: ["image"] };
+  function notifyFailure(details, failure) {
+    if (details.tabId < 0 ||
         !isBluesky(details.documentUrl || details.originUrl) || !core.parseCdnUrl(details.url)) return;
     browser.tabs.sendMessage(details.tabId, {
-      type: "cdn-image-failed", url: details.url, statusCode: details.statusCode
+      type: "cdn-image-failed", url: details.url, ...failure
     }, { frameId: details.frameId }).catch(() => {});
-  }, { urls: ["https://cdn.bsky.app/img/*"], types: ["image"] });
+  }
+  browser.webRequest.onCompleted.addListener(details => {
+    if (details.statusCode >= 400) notifyFailure(details, { statusCode: details.statusCode });
+  }, filter);
+  browser.webRequest.onErrorOccurred.addListener(details => {
+    // Navigation, lazy-loading and changed image sources may cancel requests.
+    if (!details.error || /ABORT|CANCEL/i.test(details.error)) return;
+    notifyFailure(details, { networkError: details.error });
+  }, filter);
 })();

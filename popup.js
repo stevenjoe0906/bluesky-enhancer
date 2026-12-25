@@ -33,7 +33,7 @@
       head.append(element("span", presetNames[entry.preset] || "Image", "resource-title"));
       head.append(element("span", labels[entry.status] || "Unrecovered", "resource-status " + (colors[entry.status] || "failure")));
       row.append(head);
-      const status = entry.http ? "HTTP " + entry.http : "CDN load failed";
+      const status = entry.http ? "HTTP " + entry.http : entry.networkError || "CDN load failed";
       const time = new Date(entry.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       row.append(element("span", status + " · " + time, "resource-detail"));
       if (entry.reason && entry.status !== "replaced") row.append(element("span", entry.reason, "resource-detail"));

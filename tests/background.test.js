@@ -21,7 +21,7 @@ const cid=cidFor(bytes);
 const url="https://cdn.bsky.app/img/avatar_thumbnail/plain/"+did+"/"+cid;
 
 function mockBackground({ altered = false } = {}) {
-  let listener, networkListener;
+  let listener, networkListener, errorListener;
   const calls = [], messages = [];
   const ctx=vm.createContext({
     URL, Uint8Array, TextDecoder, btoa, crypto: webcrypto, AbortController, setTimeout, clearTimeout,
@@ -34,12 +34,12 @@ function mockBackground({ altered = false } = {}) {
     },
     browser:{
       runtime:{onMessage:{addListener(fn){listener=fn;}}},
-      webRequest:{onCompleted:{addListener(fn){networkListener=fn;}}},
+      webRequest:{onCompleted:{addListener(fn){networkListener=fn;}},onErrorOccurred:{addListener(fn){errorListener=fn;}}},
       tabs:{sendMessage(...args){messages.push(args);return Promise.resolve();}}
     }
   });
   for (const script of ["core.js","background.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname,"..",script),"utf8"),ctx);
-  return { listener, networkListener, calls, messages };
+  return { listener, networkListener, errorListener, calls, messages };
 }
 const sender={tab:{id:1},url:"https://bsky.app/"};
 test("background recovers one verified original for concurrent thumbnail variants", async()=>{
@@ -71,4 +71,14 @@ test("network observation reports failed image requests only", ()=>{
   mock.networkListener(details);
   assert.equal(mock.messages.length,1);
   assert.equal(mock.messages[0][1].statusCode,403);
+});
+
+test("network observation reports real transport errors but ignores cancellation", ()=> {
+  const mock=mockBackground();
+  const details={url,tabId:1,frameId:0,documentUrl:"https://bsky.app/"};
+  mock.errorListener({...details,error:"NS_BINDING_ABORTED"});
+  mock.errorListener({...details,documentUrl:"https://evil.test/",error:"NS_ERROR_UNKNOWN_HOST"});
+  mock.errorListener({...details,error:"NS_ERROR_UNKNOWN_HOST"});
+  assert.equal(mock.messages.length,1);
+  assert.equal(mock.messages[0][1].networkError,"NS_ERROR_UNKNOWN_HOST");
 });
