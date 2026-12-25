@@ -20,6 +20,12 @@ A Firefox Manifest V3 extension that attempts to recover broken public images on
 
 The manifest requires Firefox for Android 142 or newer for data-collection permission compatibility; live Android verification is still pending. Temporary extensions are removed on browser restart. Permanent installation requires Firefox signing. This repository does not include a signed XPI.
 
+## Self-distribution
+
+For the first submission, choose **On your own** in the Firefox Add-ons Developer Hub and upload the extension package for signing. Download the signed XPI and install or distribute that file. For subsequent releases, upload a new version of the same add-on. Do not delete the add-on to change the distribution channel: AMO permanently retires a deleted extension ID.
+
+Version 0.1.6 uses the new ID `bluesky-enhancer-v2@stevenjoe0906` after the original ID was retired. Firefox treats this as a separate add-on; existing installations and their IndexedDB media cache are not transferred automatically.
+
 ## Tests
 
 Run `node --test tests/*.test.js` (Node.js 22+). Tests are offline and cover URL parsing, PDS validation, CID verification, response limits, reporting semantics, the avatar error/recovery lifecycle, persistent-cache behavior (using an asynchronous IndexedDB test double), and eviction and clearing semantics. With Playwright and its Chromium browser installed, run the optional mocked browser integration test using `node tests/browser-smoke.cjs` (or set `CHROMIUM_PATH` to an installed Chromium binary). Manually test on your own browser/network using a known failed CDN image to confirm end-to-end rendering and usage with Bluesky's current website.

@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Bluesky Enhancer",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Recover failed public Bluesky images from their original AT Protocol server and review the results.",
   "browser_specific_settings": {
     "gecko": {
-      "id": "bluesky-enhancer@stevenjoe0906",
+      "id": "bluesky-enhancer-v2@stevenjoe0906",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [
