@@ -1,0 +1,46 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f7f9fc;
+  --panel: #ffffff;
+  --text: #15243b;
+  --muted: #596a81;
+  --line: #e0e7f0;
+  --accent: #136cda;
+  --success: #147d52;
+  --failure: #b94a47;
+  --pending: #976800;
+  font: 13px/1.45 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101721; --panel: #192330; --text: #eff5ff;
+    --muted: #a7b6c8; --line: #2b3a4c; --accent: #83b9ff;
+    --success: #66d9a5; --failure: #ff9a94; --pending: #e8c179;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; width: 350px; max-width: 100vw; background: var(--bg); color: var(--text); }
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 16px 12px; }
+h1 { margin: 0; font-size: 15px; font-weight: 680; letter-spacing: -.3px; }
+.connection { font-size: 11px; color: var(--muted); text-align: right; }
+main { padding: 0 16px 16px; }
+.stats { margin: 0 0 20px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.stats div { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
+dt { color: var(--muted); font-size: 11px; }
+dd { font-size: 26px; font-weight: 650; line-height: 1.2; margin: 3px 0 0; font-variant-numeric: tabular-nums; }
+.success { color: var(--success); }
+.failure { color: var(--failure); }
+.pending { color: var(--pending); }
+h2 { font-size: 12px; font-weight: 650; margin: 0 0 8px; }
+#activity { list-style: none; padding: 0; margin: 0; max-height: 285px; overflow-y: auto; }
+#activity li { padding: 10px 0; border-top: 1px solid var(--line); }
+.resource-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.resource-title { font-weight: 550; }
+.resource-status { font-size: 11px; white-space: nowrap; }
+.resource-detail { display: block; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; margin: 3px 0; }
+details { margin-top: 4px; font-size: 11px; }
+summary { color: var(--accent); cursor: pointer; }
+.url { overflow-wrap: anywhere; color: var(--muted); user-select: text; margin-top: 4px; }
+#empty, #unavailable { color: var(--muted); margin: 8px 0; }
+.footnote { border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; margin: 12px 0 0; padding-top: 10px; }
+[hidden] { display: none !important; }

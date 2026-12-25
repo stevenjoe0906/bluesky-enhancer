@@ -1,3 +1,35 @@
 # Bluesky Enhancer
 
-A browser extension project for recovering failed public Bluesky images.
+A Firefox Manifest V3 extension that attempts to recover broken public images on `bsky.app` from their original AT Protocol Personal Data Server (PDS). No custom backend or account login is necessary.
+
+## Features
+
+- Leave working CDN images alone; recover failed avatars, banners, post images and full-size images.
+- Observe CDN HTTP errors and image-element errors, including images added as you scroll. Supports inline background images when their HTTP failure is observed.
+- Resolve the author's DID via the PLC Directory, fetch the original blob from their PDS, verify the SHA-256 CID and allow only recognized raster image formats.
+- Cache DID resolution for one hour, deduplicate concurrent downloads, limit response size and concurrency, and use a bounded in-memory image cache.
+- Click the toolbar icon to see unique failed CDN URLs, confirmed replacements, unrecovered images, pending attempts, HTTP status (when observed), and recent resource URLs. The report refreshes while the popup is open and resets on full page reload. It keeps up to 1,000 unique failed URLs per document; the last 12 are displayed.
+- All statistics and caches stay in memory; no analytics, account data, or persistent browsing history.
+
+## Install for local testing
+
+1. Clone this repository.
+2. Open `about:debugging#/runtime/this-firefox` in Firefox (140 or newer).
+3. Click **Load Temporary Add-on**, choose `manifest.json`, and reload your Bluesky tab.
+4. Open the extension icon from the toolbar/puzzle menu. Pin it if desired.
+
+Temporary extensions are removed on browser restart. Permanent installation requires Firefox signing. This repository does not include a signed XPI.
+
+## Tests
+
+Run `node --test tests/*.test.js` (Node.js 22+). Tests are offline and cover URL parsing, PDS validation, CID verification, response limits, and reporting semantics. Manually test on your own browser/network using a known failed CDN image to confirm end-to-end rendering and usage with Bluesky's current website.
+
+## Scope and limitations
+
+Version 0.1 supports `did:plc` accounts hosted on Bluesky-operated `*.host.bsky.network` PDS servers and standard Bluesky image presets. It does not request access to arbitrary third-party servers. Other hosts, video, SVG, unavailable/deleted blobs, explicit access restrictions and nonstandard CDN paths are left untouched. If an original image cannot be fetched, verified, decoded or displayed (for example because of a page CSP or server restriction), it remains unrecovered. The extension cannot guarantee that every Bluesky UI rendering technique will be covered; it currently handles HTML images and observed inline background images.
+
+The extension only replaces images the official client already tries to display. It does not change content moderation or visibility settings. Original images may be larger than CDN variants, so fallback consumes extra bandwidth; images are rendered with the existing element styles. Recovery refuses responses over 20 MiB and makes no automatic repeated network retries on a failed element with unchanged source. Counts represent unique CDN URLs, not individual DOM nodes or HTTP requests; a URL is marked replaced if at least one occurrence was successfully displayed.
+
+## Privacy and permissions
+
+See [PRIVACY.md](PRIVACY.md). The extension uses the public DID and CID present in failed image URLs to retrieve the original content from the PLC Directory and the account's PDS; there is no developer-operated server or telemetry.

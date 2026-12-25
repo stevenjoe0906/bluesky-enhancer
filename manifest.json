@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "Bluesky Enhancer",
+  "version": "0.1.0",
+  "description": "Recover failed public Bluesky images from their original AT Protocol server and review the results.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "bluesky-enhancer@stevenjoe0906",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "websiteContent",
+          "browsingActivity"
+        ]
+      }
+    }
+  },
+  "permissions": [
+    "webRequest"
+  ],
+  "host_permissions": [
+    "https://bsky.app/*",
+    "https://cdn.bsky.app/*",
+    "https://plc.directory/*",
+    "https://*.host.bsky.network/*"
+  ],
+  "background": {
+    "scripts": [
+      "core.js",
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://bsky.app/*"
+      ],
+      "js": [
+        "core.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_title": "Bluesky Enhancer",
+    "default_popup": "popup.html"
+  }
+}
