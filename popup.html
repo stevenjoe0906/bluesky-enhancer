@@ -13,6 +13,14 @@
     <span id="connection" class="connection">Checking tab…</span>
   </header>
   <main>
+    <section class="cache-panel" aria-labelledby="cache-title">
+      <div class="cache-info">
+        <h2 id="cache-title">Media cache</h2>
+        <span id="cache-usage" class="cache-usage" aria-live="polite">Checking…</span>
+      </div>
+      <button id="clear-cache" type="button" disabled>Clear Cache</button>
+      <p id="cache-status" class="cache-status" role="status" hidden></p>
+    </section>
     <div id="report" hidden>
       <dl class="stats" aria-label="Image recovery totals">
         <div><dt>CDN failures</dt><dd id="failed">0</dd></div>

@@ -4,11 +4,8 @@
   const records = new Map();
   const attempts = new WeakMap();
   const runningImages = new WeakMap();
-  const recoveredCache = new Map();
   const inflight = new Map();
   const MAX_RECORDS = 1000;
-  const MAX_CACHE = 24 * 1024 * 1024;
-  let cachedChars = 0;
 
   function record(url, statusCode, networkError) {
     const parsed = core.parseCdnUrl(url);
@@ -17,7 +14,7 @@
     if (!entry) {
       if (records.size >= MAX_RECORDS) records.delete(records.keys().next().value);
       entry = { url: parsed.url, preset: parsed.preset, status: "unrecovered", reason: "No image element recovered yet.",
-        pending: 0, time: Date.now(), http: statusCode || null, networkError: networkError || null, source: null, attemptUrl: null };
+        pending: 0, time: Date.now(), http: statusCode || null, networkError: networkError || null, source: null, attemptUrl: null, cached: false };
       records.set(parsed.url, entry);
     }
     if (statusCode) entry.http = statusCode;
@@ -30,9 +27,9 @@
     if (entry.status !== "replaced") { entry.status = "pending"; entry.reason = ""; }
   }
 
-  function finish(entry, success, reason, source, attemptUrl) {
+  function finish(entry, success, reason, source, attemptUrl, cached = false) {
     entry.pending = Math.max(0, entry.pending - 1);
-    if (success) { entry.status = "replaced"; entry.source = source; entry.reason = ""; entry.attemptUrl = null; }
+    if (success) { entry.status = "replaced"; entry.source = source; entry.reason = ""; entry.attemptUrl = null; entry.cached = cached; }
     else if (entry.status !== "replaced") {
       entry.status = entry.pending ? "pending" : "unrecovered";
       entry.reason = reason || "Image could not be displayed.";
@@ -43,11 +40,6 @@
   function original(entry) {
     const parsed = core.parseCdnUrl(entry.url);
     const key = parsed.did + "/" + parsed.cid;
-    if (recoveredCache.has(key)) {
-      const cached = recoveredCache.get(key);
-      recoveredCache.delete(key); recoveredCache.set(key, cached);
-      return Promise.resolve(cached);
-    }
     if (inflight.has(key)) return inflight.get(key);
     const promise = browser.runtime.sendMessage({ type: "recover-image", url: entry.url }).then(result => {
       if (!result?.ok || typeof result.dataUrl !== "string" ||
@@ -55,15 +47,6 @@
         const error = new Error(result?.error || "Original image is unavailable.");
         error.attemptUrl = result?.attemptUrl || null;
         throw error;
-      }
-      const size = result.dataUrl.length * 2;
-      if (size <= MAX_CACHE) {
-        while (recoveredCache.size && (cachedChars + size > MAX_CACHE || recoveredCache.size >= 32)) {
-          const first = recoveredCache.keys().next().value;
-          cachedChars -= recoveredCache.get(first).dataUrl.length * 2;
-          recoveredCache.delete(first);
-        }
-        recoveredCache.set(key, result); cachedChars += size;
       }
       return result;
     });
@@ -148,7 +131,7 @@
         }
       }
       await waitForImage(image, dataUrl);
-      finish(entry, true, "", result.source);
+      finish(entry, true, "", result.source, null, result.cached === true);
       return true;
     } catch (error) {
       if (dataUrl && image.src === dataUrl) {
@@ -191,7 +174,7 @@
       const replacement = current.split(activeMatch.token).join('url("' + result.dataUrl + '")');
       element.style.backgroundImage = replacement;
       if (!element.style.backgroundImage.includes(result.dataUrl)) throw new Error("Browser rejected background image.");
-      finish(entry, true, "", result.source);
+      finish(entry, true, "", result.source, null, result.cached === true);
     } catch (error) { finish(entry, false, error.message, null, error.attemptUrl); }
   }
 

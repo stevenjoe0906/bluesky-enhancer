@@ -4,6 +4,7 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, webcrypto } = require("node:crypto");
+const { createMockIndexedDB } = require("./mock-indexeddb.cjs");
 const did = "did:plc:3bclvyfokc6ft3pywudjpfg2";
 const pds = "https://ganoderma.us-west.host.bsky.network";
 const bytes = Buffer.from([255, 216, 255, 0, 1]);
@@ -20,11 +21,11 @@ function cidFor(value) {
 const cid=cidFor(bytes);
 const url="https://cdn.bsky.app/img/avatar_thumbnail/plain/"+did+"/"+cid;
 
-function mockBackground({ altered = false, missingHost = null, failAt = null, status = 200, redirectTo = null } = {}) {
+function mockBackground({ altered = false, missingHost = null, failAt = null, status = 200, redirectTo = null, indexedDB = createMockIndexedDB(), beforeBlob = null } = {}) {
   let listener, networkListener, errorListener;
   const calls = [], messages = [];
   const ctx=vm.createContext({
-    URL, Uint8Array, TextDecoder, btoa, crypto: webcrypto, AbortController, setTimeout, clearTimeout,
+    URL, Uint8Array, TextDecoder, btoa, crypto: webcrypto, AbortController, setTimeout, clearTimeout, indexedDB,
     fetch: async (target, options) => {
       calls.push({target,options});
       const isPlc = target.startsWith("https://plc.directory/");
@@ -34,6 +35,7 @@ function mockBackground({ altered = false, missingHost = null, failAt = null, st
       if(isPlc) {
         return Response.json({id:did,service:[{id:"#atproto_pds",type:"AtprotoPersonalDataServer",serviceEndpoint:pds}]});
       }
+      if (beforeBlob) await beforeBlob();
       const response = new Response(altered ? Buffer.from([255,216,255,1,1]) : bytes, {status});
       if (redirectTo) {
         if (options.redirect === "error") throw new TypeError("NetworkError when attempting to fetch resource.");
@@ -44,12 +46,12 @@ function mockBackground({ altered = false, missingHost = null, failAt = null, st
     },
     browser:{
       permissions:{contains:async ({origins}) => !origins.some(origin => origin === missingHost)},
-      runtime:{onMessage:{addListener(fn){listener=fn;}}},
+      runtime:{getURL:path => "moz-extension://test/" + path,onMessage:{addListener(fn){listener=fn;}}},
       webRequest:{onCompleted:{addListener(fn){networkListener=fn;}},onErrorOccurred:{addListener(fn){errorListener=fn;}}},
       tabs:{sendMessage(...args){messages.push(args);return Promise.resolve();}}
     }
   });
-  for (const script of ["core.js","background.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname,"..",script),"utf8"),ctx);
+  for (const script of ["core.js","media-cache.js","background.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname,"..",script),"utf8"),ctx);
   return { listener, networkListener, errorListener, calls, messages };
 }
 const sender={tab:{id:1},url:"https://bsky.app/"};
@@ -65,8 +67,9 @@ test("background recovers one verified original for concurrent thumbnail variant
     assert.equal(options.redirect,target.startsWith("https://plc.directory/") ? "error" : "follow");
     assert.equal(options.referrerPolicy,"no-referrer");
   }
-  await mock.listener({type:"recover-image",url},sender);
-  assert.equal(mock.calls.filter(c=>c.target.includes("plc.directory")).length,1);
+  const cached = await mock.listener({type:"recover-image",url},sender);
+  assert.equal(cached.cached,true);
+  assert.equal(mock.calls.length,2);
 });
 test("background rejects malicious senders and altered originals", async()=>{
   const mock=mockBackground({altered:true});
@@ -140,4 +143,68 @@ test("rejects a non-HTTPS final response", async()=>{
   const result=await mock.listener({type:"recover-image",url},sender);
   assert.equal(result.ok,false);
   assert.match(result.error,/Unsafe redirect destination/);
+});
+
+
+const popupSender = {url:"moz-extension://test/popup.html"};
+
+test("recover cached media without any network fetch after background restart", async()=>{
+  const indexedDB = createMockIndexedDB();
+  const first = mockBackground({indexedDB});
+  await first.listener({type:"recover-image",url},sender);
+  const restarted = mockBackground({indexedDB,failAt:"plc"});
+  const result = await restarted.listener({type:"recover-image",url},sender);
+  assert.equal(result.ok,true);
+  assert.equal(result.cached,true);
+  assert.equal(restarted.calls.length,0);
+  const summary = await restarted.listener({type:"get-cache-summary"},popupSender);
+  assert.equal(summary.count,1);
+  assert.equal(summary.bytes,bytes.length);
+});
+
+test("only extension popup may clear the cache, forcing a new download next time", async()=>{
+  const mock=mockBackground();
+  await mock.listener({type:"recover-image",url},sender);
+  assert.equal(mock.listener({type:"clear-media-cache"},sender),undefined);
+  assert.equal(mock.listener({type:"get-cache-summary"},sender),undefined);
+  const result=await mock.listener({type:"clear-media-cache"},popupSender);
+  assert.equal(result.ok,true);
+  assert.equal(result.bytes,0);
+  assert.equal(result.count,0);
+  assert.equal((await mock.listener({type:"recover-image",url},sender)).cached,false);
+  assert.equal(mock.calls.filter(c=>c.target.includes("/xrpc/")).length,2);
+});
+
+test("a download in progress when cleared does not repopulate the persistent cache", async()=>{
+  let begin, release;
+  const started = new Promise(resolve=>{begin=resolve;});
+  const gate = new Promise(resolve=>{release=resolve;});
+  const mock=mockBackground({beforeBlob:async()=>{begin();await gate;}});
+  const task=mock.listener({type:"recover-image",url},sender);
+  await started;
+  await mock.listener({type:"clear-media-cache"},popupSender);
+  release();
+  assert.equal((await task).ok,true);
+  assert.equal((await mock.listener({type:"get-cache-summary"},popupSender)).count,0);
+});
+
+test("storage failure does not interrupt successful image recovery", async()=>{
+  const mock=mockBackground({indexedDB:null});
+  const result=await mock.listener({type:"recover-image",url},sender);
+  assert.equal(result.ok,true);
+  assert.equal(result.cached,false);
+  assert.equal((await mock.listener({type:"get-cache-summary"},popupSender)).ok,false);
+});
+
+test("corrupted cached bytes are not displayed and are replaced by the verified original", async()=>{
+  const indexedDB = createMockIndexedDB();
+  const { create } = require("../media-cache.js");
+  const database = create(indexedDB);
+  await database.put(cid, Uint8Array.from([255,216,255,1,1]));
+  const mock=mockBackground({indexedDB});
+  const result=await mock.listener({type:"recover-image",url},sender);
+  assert.equal(result.ok,true);
+  assert.equal(result.cached,false);
+  assert.equal(mock.calls.length,2);
+  assert.deepEqual(await database.get(cid), Uint8Array.from(bytes));
 });

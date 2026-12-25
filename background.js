@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const core = globalThis.BlueskyEnhancerCore;
+  const mediaCache = globalThis.BlueskyMediaCache.create(globalThis.indexedDB);
   const pdsCache = new Map();
   const inFlight = new Map();
   const PDS_TTL = 60 * 60 * 1000;
@@ -88,7 +89,20 @@
   function recover(parsed) {
     const key = parsed.did + "/" + parsed.cid;
     if (inFlight.has(key)) return inFlight.get(key);
+    const epoch = mediaCache.epoch;
     const task = schedule(async () => {
+      // The CID identifies the bytes, independently of image preset or DID.
+      // Storage failure or corruption is a cache miss, not a recovery failure.
+      try {
+        const cached = await mediaCache.get(parsed.cid);
+        if (cached) {
+          const mime = core.imageType(cached);
+          if (cached.byteLength <= core.MAX_BYTES && mime && await core.verifyCid(cached, parsed.cid)) {
+            return { ok: true, dataUrl: core.toDataUrl(cached, mime), cached: true, source: null };
+          }
+          await mediaCache.remove(parsed.cid, epoch);
+        }
+      } catch {}
       const pds = await resolvePds(parsed.did);
       const url = core.blobUrl(pds, parsed.did, parsed.cid);
       return request(url, 25000, async response => {
@@ -96,14 +110,15 @@
         const mime = core.imageType(bytes);
         if (!mime) throw new Error("Original resource is not a supported image.");
         if (!(await core.verifyCid(bytes, parsed.cid))) throw new Error("Original image failed hash verification.");
-        return { ok: true, dataUrl: core.toDataUrl(bytes, mime), source: url };
+        try { await mediaCache.put(parsed.cid, bytes, epoch); } catch {}
+        return { ok: true, dataUrl: core.toDataUrl(bytes, mime), source: url, cached: false };
       }, { stage: "Original image download", allowRedirect: true });
     }).catch(error => ({
       ok: false, error: error.message || "Recovery failed.",
       stage: error.stage || null, attemptUrl: error.attemptUrl || null
     }));
     inFlight.set(key, task);
-    task.finally(() => inFlight.delete(key));
+    task.finally(() => { if (inFlight.get(key) === task) inFlight.delete(key); });
     return task;
   }
 
@@ -113,6 +128,14 @@
   }
 
   browser.runtime.onMessage.addListener((message, sender) => {
+    if (message?.type === "get-cache-summary" || message?.type === "clear-media-cache") {
+      // Only our toolbar popup may inspect or clear extension-private storage.
+      if (sender.url !== browser.runtime.getURL("popup.html")) return undefined;
+      if (message.type === "clear-media-cache") inFlight.clear();
+      const action = message.type === "clear-media-cache" ? mediaCache.clear() : mediaCache.summary();
+      return action.then(summary => ({ ok: true, ...summary }),
+        () => ({ ok: false, error: "Media cache is unavailable." }));
+    }
     if (message?.type !== "recover-image" || !sender.tab || !isBluesky(sender.url)) return undefined;
     const parsed = core.parseCdnUrl(message.url);
     return parsed ? recover(parsed) : Promise.resolve({ ok: false, error: "Unsupported CDN image URL." });

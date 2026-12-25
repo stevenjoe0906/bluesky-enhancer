@@ -7,6 +7,65 @@
   const colors = { replaced: "success", pending: "pending", unrecovered: "failure" };
   let busy = false;
   let lastSnapshot = "";
+  let cacheBusy = false;
+  let clearing = false;
+  let cacheRevision = 0;
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KiB";
+    return (bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "") + " MiB";
+  }
+
+  function cacheStatus(message) {
+    get("cache-status").textContent = message;
+    get("cache-status").hidden = !message;
+  }
+
+  function renderCache(result) {
+    if (!result?.ok) {
+      get("cache-usage").textContent = "Unavailable";
+      get("clear-cache").disabled = false;
+      return false;
+    }
+    get("cache-usage").textContent = result.count + (result.count === 1 ? " image · " : " images · ") +
+      formatBytes(result.bytes) + " / " + formatBytes(result.maxBytes);
+    get("clear-cache").disabled = !result.count;
+    return true;
+  }
+
+  async function refreshCache() {
+    if (cacheBusy || clearing) return;
+    cacheBusy = true;
+    const revision = cacheRevision;
+    try {
+      const result = await browser.runtime.sendMessage({ type: "get-cache-summary" });
+      if (revision === cacheRevision && !clearing) renderCache(result);
+    } catch {
+      if (revision === cacheRevision && !clearing) renderCache(null);
+    } finally { cacheBusy = false; }
+  }
+
+  async function clearCache() {
+    if (clearing) return;
+    clearing = true;
+    cacheRevision++;
+    get("clear-cache").disabled = true;
+    get("clear-cache").textContent = "Clearing…";
+    cacheStatus("");
+    try {
+      const result = await browser.runtime.sendMessage({ type: "clear-media-cache" });
+      if (renderCache(result)) cacheStatus("Cache cleared.");
+      else cacheStatus("Could not clear the cache. Try again.");
+    } catch {
+      renderCache(null);
+      cacheStatus("Could not clear the cache. Try again.");
+    } finally {
+      clearing = false;
+      get("clear-cache").textContent = "Clear Cache";
+    }
+  }
+  get("clear-cache").addEventListener("click", clearCache);
 
   function element(tag, value, className) {
     const node = document.createElement(tag);
@@ -37,7 +96,8 @@
       const time = new Date(entry.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       row.append(element("span", status + " · " + time, "resource-detail"));
       if (entry.reason && entry.status !== "replaced") row.append(element("span", entry.reason, "resource-detail"));
-      if (entry.source) {
+      if (entry.cached) row.append(element("span", "From local cache", "resource-detail"));
+      else if (entry.source) {
         try { row.append(element("span", "From " + new URL(entry.source).hostname, "resource-detail")); } catch {}
       }
       const details = element("details");
@@ -75,5 +135,6 @@
   }
 
   void refresh();
-  setInterval(refresh, 1000);
+  void refreshCache();
+  setInterval(() => { void refresh(); void refreshCache(); }, 1000);
 })();
