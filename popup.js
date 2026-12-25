@@ -46,6 +46,7 @@
       details.append(element("summary", "Resource URLs"));
       details.append(element("div", "CDN: " + entry.url, "url"));
       if (entry.source) details.append(element("div", "Original: " + entry.source, "url"));
+      if (entry.attemptUrl && entry.status !== "replaced") details.append(element("div", "Failed request: " + entry.attemptUrl, "url"));
       row.append(details);
       list.append(row);
     }

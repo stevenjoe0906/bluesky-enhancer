@@ -6,9 +6,9 @@ A Firefox Manifest V3 extension that attempts to recover broken public images on
 
 - Leave working CDN images alone; recover failed avatars, banners, post images and full-size images.
 - Observe CDN HTTP errors, network errors and image-element errors, including images added as you scroll. Preserve failed Expo Image elements while recovery runs, so Bluesky does not remove an avatar before its fallback loads. Supports inline background images when their network failure is observed.
-- Resolve the author's DID via the PLC Directory, fetch the original blob from their PDS, verify the SHA-256 CID and allow only recognized raster image formats.
+- Resolve the author's DID via the PLC Directory, fetch the original blob from their PDS (including authorized storage redirects), verify the SHA-256 CID and allow only recognized raster image formats.
 - Cache DID resolution for one hour, deduplicate concurrent downloads, limit response size and concurrency, and use a bounded in-memory image cache.
-- Click the toolbar icon to see unique failed CDN URLs, confirmed replacements, unrecovered images, pending attempts, HTTP status (when observed), and recent resource URLs. The report refreshes while the popup is open and resets on full page reload. It keeps up to 1,000 unique failed URLs per document; the last 12 are displayed.
+- Click the toolbar icon to see unique failed CDN URLs, confirmed replacements, unrecovered images, pending attempts, HTTP status (when observed), and recent resource URLs. Failed requests identify the failing stage (DID resolution versus original download) and its URL; missing host permissions are reported explicitly. The report refreshes while the popup is open and resets on full page reload. It keeps up to 1,000 unique failed URLs per document; the last 12 are displayed.
 - All statistics and caches stay in memory; no analytics, account data, or persistent browsing history.
 
 ## Install for local testing
@@ -26,7 +26,7 @@ Run `node --test tests/*.test.js` (Node.js 22+). Tests are offline and cover URL
 
 ## Scope and limitations
 
-Version 0.1 supports `did:plc` accounts hosted on Bluesky-operated `*.host.bsky.network` PDS servers and standard Bluesky image presets. It does not request access to arbitrary third-party servers. Other hosts, video, SVG, unavailable/deleted blobs, explicit access restrictions and nonstandard CDN paths are left untouched. If an original image cannot be fetched, verified, decoded or displayed (for example because of a page CSP or server restriction), it remains unrecovered. The extension cannot guarantee that every Bluesky UI rendering technique will be covered; it currently handles HTML images and observed inline background images.
+Version 0.1 supports `did:plc` accounts hosted on Bluesky-operated `*.host.bsky.network` PDS servers and standard Bluesky image presets. It does not request access to arbitrary third-party servers. Other identity/PDS hosts, video, SVG, unavailable/deleted blobs, explicit access restrictions and nonstandard CDN paths are left untouched. A supported PDS may redirect to its storage provider; the extension follows the redirect without credentials and does not request additional host permissions. If an original image cannot be fetched, verified, decoded or displayed (for example because of a page CSP or server restriction), it remains unrecovered. The extension cannot guarantee that every Bluesky UI rendering technique will be covered; it currently handles HTML images and observed inline background images.
 
 The extension only replaces images the official client already tries to display. It does not change content moderation or visibility settings. Original images may be larger than CDN variants, so fallback consumes extra bandwidth; images are rendered with the existing element styles. Recovery refuses responses over 20 MiB and makes no automatic repeated network retries on a failed element with unchanged source. Counts represent unique CDN URLs, not individual DOM nodes or HTTP requests; a URL is marked replaced if at least one occurrence was successfully displayed.
 

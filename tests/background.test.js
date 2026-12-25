@@ -20,19 +20,30 @@ function cidFor(value) {
 const cid=cidFor(bytes);
 const url="https://cdn.bsky.app/img/avatar_thumbnail/plain/"+did+"/"+cid;
 
-function mockBackground({ altered = false } = {}) {
+function mockBackground({ altered = false, missingHost = null, failAt = null, status = 200, redirectTo = null } = {}) {
   let listener, networkListener, errorListener;
   const calls = [], messages = [];
   const ctx=vm.createContext({
     URL, Uint8Array, TextDecoder, btoa, crypto: webcrypto, AbortController, setTimeout, clearTimeout,
     fetch: async (target, options) => {
       calls.push({target,options});
-      if(target.startsWith("https://plc.directory/")) {
+      const isPlc = target.startsWith("https://plc.directory/");
+      if ((failAt === "plc" && isPlc) || (failAt === "blob" && !isPlc)) {
+        throw new TypeError("NetworkError when attempting to fetch resource.");
+      }
+      if(isPlc) {
         return Response.json({id:did,service:[{id:"#atproto_pds",type:"AtprotoPersonalDataServer",serviceEndpoint:pds}]});
       }
-      return new Response(altered ? Buffer.from([255,216,255,1,1]) : bytes);
+      const response = new Response(altered ? Buffer.from([255,216,255,1,1]) : bytes, {status});
+      if (redirectTo) {
+        if (options.redirect === "error") throw new TypeError("NetworkError when attempting to fetch resource.");
+        Object.defineProperty(response, "url", {value: redirectTo});
+        Object.defineProperty(response, "redirected", {value: true});
+      }
+      return response;
     },
     browser:{
+      permissions:{contains:async ({origins}) => !origins.some(origin => origin === missingHost)},
       runtime:{onMessage:{addListener(fn){listener=fn;}}},
       webRequest:{onCompleted:{addListener(fn){networkListener=fn;}},onErrorOccurred:{addListener(fn){errorListener=fn;}}},
       tabs:{sendMessage(...args){messages.push(args);return Promise.resolve();}}
@@ -49,8 +60,9 @@ test("background recovers one verified original for concurrent thumbnail variant
   assert.equal(a.ok,true); assert.equal(b.dataUrl,a.dataUrl);
   assert.equal(mock.calls.length,2);
   assert.equal(new URL(a.source).origin,pds);
-  for(const {options} of mock.calls) {
-    assert.equal(options.credentials,"omit"); assert.equal(options.redirect,"error");
+  for(const {options, target} of mock.calls) {
+    assert.equal(options.credentials,"omit");
+    assert.equal(options.redirect,target.startsWith("https://plc.directory/") ? "error" : "follow");
     assert.equal(options.referrerPolicy,"no-referrer");
   }
   await mock.listener({type:"recover-image",url},sender);
@@ -81,4 +93,51 @@ test("network observation reports real transport errors but ignores cancellation
   mock.errorListener({...details,error:"NS_ERROR_UNKNOWN_HOST"});
   assert.equal(mock.messages.length,1);
   assert.equal(mock.messages[0][1].networkError,"NS_ERROR_UNKNOWN_HOST");
+});
+
+
+test("follows a trusted PDS storage redirect, verifies blob and keeps only stable URL", async()=>{
+  const mock=mockBackground({redirectTo:"https://storage.example/public/object?signature=temporary-secret"});
+  const result=await mock.listener({type:"recover-image",url},sender);
+  assert.equal(result.ok,true);
+  assert.equal(new URL(result.source).origin,pds);
+  assert.equal(JSON.stringify(result).includes("temporary-secret"),false);
+  assert.equal(mock.calls[1].options.redirect,"follow");
+  const invalid=mockBackground({altered:true,redirectTo:"https://storage.example/public/object"});
+  assert.match((await invalid.listener({type:"recover-image",url},sender)).error,/hash verification/);
+});
+
+test("network errors distinguish DID resolution from original download", async()=>{
+  for (const [failAt, stage, origin] of [["plc","DID resolution","https://plc.directory"],["blob","Original image download",pds]]) {
+    const mock=mockBackground({failAt});
+    const result=await mock.listener({type:"recover-image",url},sender);
+    assert.equal(result.ok,false);
+    assert.equal(result.stage,stage);
+    assert.equal(new URL(result.attemptUrl).origin,origin);
+    assert.match(result.error,/Network request failed/);
+  }
+});
+
+test("identifies missing host permissions before issuing a request", async()=>{
+  const mock=mockBackground({missingHost:pds+"/*"});
+  const result=await mock.listener({type:"recover-image",url},sender);
+  assert.match(result.error,/Host permission is missing/);
+  assert.equal(result.stage,"Original image download");
+  assert.equal(new URL(result.attemptUrl).origin,pds);
+  assert.equal(mock.calls.length,1);
+});
+
+test("reports redirected HTTP failures without revealing signed URL", async()=>{
+  const mock=mockBackground({status:403,redirectTo:"https://storage.example/object?signature=secret"});
+  const result=await mock.listener({type:"recover-image",url},sender);
+  assert.equal(result.ok,false);
+  assert.match(result.error,/HTTP 403 after redirect to storage.example/);
+  assert.equal(JSON.stringify(result).includes("signature=secret"),false);
+});
+
+test("rejects a non-HTTPS final response", async()=>{
+  const mock=mockBackground({redirectTo:"http://storage.example/object"});
+  const result=await mock.listener({type:"recover-image",url},sender);
+  assert.equal(result.ok,false);
+  assert.match(result.error,/Unsafe redirect destination/);
 });

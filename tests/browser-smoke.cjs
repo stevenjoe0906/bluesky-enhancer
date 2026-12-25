@@ -42,7 +42,7 @@ for (const [id, source] of [["broken", "${url}"],["unrecoverable", "${badUrl}"]]
  });
  await page.addInitScript({content:`
  const listeners=[]; let networkError;
- window.browser={runtime:{onMessage:{addListener(fn){listeners.push(fn)}},sendMessage(message){for(const fn of listeners){const r=fn(message,{tab:{id:1},url:location.href});if(r!==undefined)return Promise.resolve(r)}return Promise.reject(Error("No listener"))}},webRequest:{onCompleted:{addListener(){}},onErrorOccurred:{addListener(fn){networkError=fn}}},tabs:{sendMessage(_id,message){return browser.runtime.sendMessage(message)}}};
+ window.browser={permissions:{contains:async()=>true},runtime:{onMessage:{addListener(fn){listeners.push(fn)}},sendMessage(message){for(const fn of listeners){const r=fn(message,{tab:{id:1},url:location.href});if(r!==undefined)return Promise.resolve(r)}return Promise.reject(Error("No listener"))}},webRequest:{onCompleted:{addListener(){}},onErrorOccurred:{addListener(fn){networkError=fn}}},tabs:{sendMessage(_id,message){return browser.runtime.sendMessage(message)}}};
  window.testNetwork=(url)=>networkError({url,tabId:1,frameId:0,documentUrl:location.href,error:"NS_ERROR_CONNECTION_REFUSED"});
  `+read("core.js")+"\n"+read("background.js")+"\n"+read("content.js")});
  await page.goto("https://bsky.app/");

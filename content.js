@@ -17,7 +17,7 @@
     if (!entry) {
       if (records.size >= MAX_RECORDS) records.delete(records.keys().next().value);
       entry = { url: parsed.url, preset: parsed.preset, status: "unrecovered", reason: "No image element recovered yet.",
-        pending: 0, time: Date.now(), http: statusCode || null, networkError: networkError || null, source: null };
+        pending: 0, time: Date.now(), http: statusCode || null, networkError: networkError || null, source: null, attemptUrl: null };
       records.set(parsed.url, entry);
     }
     if (statusCode) entry.http = statusCode;
@@ -30,12 +30,13 @@
     if (entry.status !== "replaced") { entry.status = "pending"; entry.reason = ""; }
   }
 
-  function finish(entry, success, reason, source) {
+  function finish(entry, success, reason, source, attemptUrl) {
     entry.pending = Math.max(0, entry.pending - 1);
-    if (success) { entry.status = "replaced"; entry.source = source; entry.reason = ""; }
+    if (success) { entry.status = "replaced"; entry.source = source; entry.reason = ""; entry.attemptUrl = null; }
     else if (entry.status !== "replaced") {
       entry.status = entry.pending ? "pending" : "unrecovered";
       entry.reason = reason || "Image could not be displayed.";
+      entry.attemptUrl = attemptUrl || null;
     }
   }
 
@@ -51,7 +52,9 @@
     const promise = browser.runtime.sendMessage({ type: "recover-image", url: entry.url }).then(result => {
       if (!result?.ok || typeof result.dataUrl !== "string" ||
           !/^data:image\/(?:jpeg|png|gif|webp|avif);base64,/.test(result.dataUrl)) {
-        throw new Error(result?.error || "Original image is unavailable.");
+        const error = new Error(result?.error || "Original image is unavailable.");
+        error.attemptUrl = result?.attemptUrl || null;
+        throw error;
       }
       const size = result.dataUrl.length * 2;
       if (size <= MAX_CACHE) {
@@ -155,7 +158,7 @@
         if (previousSrc === null) image.removeAttribute("src"); else image.setAttribute("src", previousSrc);
         if (previousSrcset !== null) image.setAttribute("srcset", previousSrcset);
       }
-      finish(entry, false, error.message);
+      finish(entry, false, error.message, null, error.attemptUrl);
       return false;
     }
   }
@@ -189,7 +192,7 @@
       element.style.backgroundImage = replacement;
       if (!element.style.backgroundImage.includes(result.dataUrl)) throw new Error("Browser rejected background image.");
       finish(entry, true, "", result.source);
-    } catch (error) { finish(entry, false, error.message); }
+    } catch (error) { finish(entry, false, error.message, null, error.attemptUrl); }
   }
 
   function inspect(element) {

@@ -115,11 +115,13 @@ test("network notification and DOM error join the same recovery", async () => {
 test("allow the app to remove an image when its original cannot be recovered", async () => {
   const mock = setup();
   mock.error();
-  mock.resolve({ ok: false, error: "Original server returned HTTP 404." });
+  mock.resolve({ ok: false, error: "Original image download: HTTP 404.", attemptUrl: source });
   await tick();
   assert.equal(mock.appErrors, 1);
   assert.equal(mock.image.isConnected, false);
   assert.equal((await mock.counts()).unrecovered, 1);
+  const report = await mock.receive({type:"get-image-summary"});
+  assert.equal(report.entries[0].attemptUrl, source);
 });
 
 test("do not replay a held error or overwrite an image whose source has changed", async () => {

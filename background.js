@@ -25,22 +25,49 @@
     }
   }
 
-  async function request(url, timeout, reader) {
+  function failure(stage, url, message) {
+    const error = new Error(stage + " (" + new URL(url).hostname + "): " + message);
+    error.stage = stage;
+    error.attemptUrl = url;
+    return error;
+  }
+
+  async function request(url, timeout, reader, { stage, allowRedirect = false }) {
+    const origin = new URL(url).origin;
+    if (!(await browser.permissions.contains({ origins: [origin + "/*"] }))) {
+      throw failure(stage, url, "Host permission is missing. Enable it in Firefox Add-ons Manager → Permissions.");
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
       const response = await fetch(url, {
-        credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
-        signal: controller.signal
+        credentials: "omit", redirect: allowRedirect ? "follow" : "error",
+        referrerPolicy: "no-referrer", signal: controller.signal
       });
+      // The authorized PDS may issue a short-lived URL for its blob storage.
+      // No new host permissions, cookies or referrers are sent, and the blob
+      // still has to pass raster-format and SHA-256 CID verification.
+      if (response.url) {
+        const final = new URL(response.url);
+        if (final.protocol !== "https:" || final.username || final.password) {
+          await response.body?.cancel();
+          throw new Error("Unsafe redirect destination.");
+        }
+      }
       if (!response.ok) {
         await response.body?.cancel();
-        throw new Error("Original server returned HTTP " + response.status + ".");
+        const via = response.redirected && response.url
+          ? " after redirect to " + new URL(response.url).hostname : "";
+        throw new Error("HTTP " + response.status + via + ".");
       }
       return await reader(response);
     } catch (error) {
-      if (error.name === "AbortError") throw new Error("Original server timed out.");
-      throw error;
+      // Firefox often exposes transport/CORS/redirect failures only as a
+      // generic TypeError. Identify the exact step and stable request URL.
+      const message = error.name === "AbortError" ? "Request timed out." :
+        error.name === "TypeError" ? "Network request failed (connection, DNS, TLS or CORS)." :
+        error.message || "Request failed.";
+      throw failure(stage, url, message);
     } finally { clearTimeout(timer); }
   }
 
@@ -51,7 +78,7 @@
     const promise = request("https://plc.directory/" + did, 10000, async response => {
       const bytes = await core.readLimited(response, 128 * 1024);
       return core.pdsOrigin(JSON.parse(new TextDecoder().decode(bytes)), did);
-    });
+    }, { stage: "DID resolution" });
     const entry = { promise, expires: Date.now() + PDS_TTL };
     pdsCache.set(did, entry);
     promise.catch(() => { if (pdsCache.get(did) === entry) pdsCache.delete(did); });
@@ -64,12 +91,17 @@
     const task = schedule(async () => {
       const pds = await resolvePds(parsed.did);
       const url = core.blobUrl(pds, parsed.did, parsed.cid);
-      const bytes = await request(url, 25000, response => core.readLimited(response, core.MAX_BYTES));
-      const mime = core.imageType(bytes);
-      if (!mime) throw new Error("Original resource is not a supported image.");
-      if (!(await core.verifyCid(bytes, parsed.cid))) throw new Error("Original image failed hash verification.");
-      return { ok: true, dataUrl: core.toDataUrl(bytes, mime), source: url };
-    }).catch(error => ({ ok: false, error: error.message || "Recovery failed." }));
+      return request(url, 25000, async response => {
+        const bytes = await core.readLimited(response, core.MAX_BYTES);
+        const mime = core.imageType(bytes);
+        if (!mime) throw new Error("Original resource is not a supported image.");
+        if (!(await core.verifyCid(bytes, parsed.cid))) throw new Error("Original image failed hash verification.");
+        return { ok: true, dataUrl: core.toDataUrl(bytes, mime), source: url };
+      }, { stage: "Original image download", allowRedirect: true });
+    }).catch(error => ({
+      ok: false, error: error.message || "Recovery failed.",
+      stage: error.stage || null, attemptUrl: error.attemptUrl || null
+    }));
     inFlight.set(key, task);
     task.finally(() => inFlight.delete(key));
     return task;
